@@ -1,6 +1,10 @@
 ;;; org-img.el --- A generalized image management link for Org-mode -*- lexical-binding: t; -*-
 ;;
+<<<<<<< HEAD
 ;; Version: 0.5.1
+=======
+;; Version: 0.6.0
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
 ;; Package-Requires: ((emacs "28.1") (org "9.3"))
 ;; Keywords: multimedia images org
 ;;
@@ -10,13 +14,18 @@
 ;;   (setq org-img-dir "images")
 ;;   (add-hook 'org-mode-hook #'org-img-mode)
 ;;
+<<<<<<< HEAD
 ;; Links:  [[img:mydiagram.svg]]
+=======
+;; Links:  [[img:mydiagram.svg]]  [[img:arch.drawio]]  [[img:sketch.excalidraw]]  [[img:doodle.kra]]
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
 ;; Create: M-x org-img-create  (bound to C-c i n in org-img-mode)
 ;; Insert existing: C-c C-l (org-insert-link), type "img:"
 ;;
 ;; Images are displayed inline, scaled proportionally to fit the window.
 ;; They are never cropped. Use C-c i t to toggle, C-c i r to refresh.
 ;;
+<<<<<<< HEAD
 ;; SVG files are rasterised to PNG for preview via Inkscape (if available).
 ;; External edits to images are automatically detected and refreshed using
 ;; a minimal file-watcher logic (identical to org-inkscape).
@@ -24,6 +33,40 @@
 ;; Keybindings (org-img-mode):
 ;;   C-c i t  toggle inline previews
 ;;   C-c i r  force-refresh previews (re-exports SVG caches)
+=======
+;; org-img is format-agnostic: every file extension is registered in
+;; `org-img-backends' with (up to) three pluggable pieces:
+;;
+;;   :editor   external program used to open the file for editing
+;;   :preview  function (ABS-PATH CACHE-PATH) that renders a PNG
+;;             preview into CACHE-PATH, for source formats Emacs
+;;             cannot display directly
+;;   :template function (FULL-PATH) that creates a new, empty file
+;;             of that format, used by `org-img-create'
+;;
+;; Formats that Emacs can already display natively (png/jpg/gif/webp)
+;; only need an :editor entry, or none at all. Out of the box:
+;;
+;;   svg         rasterised via Inkscape
+;;   drawio      rasterised via the draw.io desktop app's CLI export
+;;   excalidraw  rasterised via `org-img-excalidraw-render-command'
+;;               (defaults to kroki-cli; see that variable's docstring
+;;               for a fully-local alternative)
+;;   kra / ora   previewed by extracting the embedded mergedimage.png
+;;               from the zip archive with `unzip' -- no rasteriser
+;;               needed. New .kra/.ora files cannot be synthesised
+;;               from a text template (see `org-img-kra-template-file')
+;;
+;; Add or override entries in `org-img-backends' to support other
+;; formats or tools; nothing else in the package needs to change.
+;;
+;; External edits to images are automatically detected and refreshed
+;; using a minimal file-watcher (identical in spirit to org-inkscape).
+;;
+;; Keybindings (org-img-mode):
+;;   C-c i t  toggle inline previews
+;;   C-c i r  force-refresh previews (re-exports caches)
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
 ;;   C-c i n  create a new image file and insert a link
 ;;
 ;;; Code:
@@ -43,6 +86,7 @@
   :prefix "org-img-")
 
 (defcustom org-img-dir "images"
+<<<<<<< HEAD
   "Default sub-directory where images are stored.
 img: link paths are resolved relative to this directory, which is
 itself relative to the Org file. Set to nil to resolve directly
@@ -63,13 +107,39 @@ relative to the Org file."
 
 (defcustom org-img-svg-preview-suffix "-preview"
   "Suffix used when generating a PNG preview of an SVG file.
+=======
+  "Directory where images are stored.
+img: link paths are resolved relative to this directory. If this is
+a relative path (the default), it is resolved relative to the
+directory of the current Org file, so each Org file gets its own
+sibling images/ folder. If this is an absolute path, every Org file
+that has this value shares that one directory instead. Set to nil to
+resolve links directly relative to the Org file, with no
+subdirectory at all.
+
+This can be set per-file (e.g. via a file-local variable or
+`.dir-locals.el') to give individual files or directories of files
+their own image location; it is declared safe for that use below."
+  :type '(choice (string :tag "Directory name or absolute path")
+          (const  :tag "Same as Org file" nil))
+  :safe (lambda (val) (or (null val) (stringp val)))
+  :group 'org-img)
+
+(defcustom org-img-preview-suffix "-preview"
+  "Suffix used when generating a cached PNG preview of a source file.
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
 E.g. diagram.svg -> diagram-preview.png."
   :type 'string
   :group 'org-img)
 
 (defcustom org-img-png-dpi 192
   "DPI passed to Inkscape when rasterising an SVG for preview.
+<<<<<<< HEAD
 96 = 1x, 192 = 2x (crisp on HiDPI displays)."
+=======
+96 = 1x, 192 = 2x (crisp on HiDPI displays). Also used for the
+intermediate SVG produced while previewing excalidraw files."
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
   :type 'integer
   :group 'org-img)
 
@@ -80,6 +150,49 @@ proportionally. Images are never upscaled and never cropped."
   :type 'float
   :group 'org-img)
 
+<<<<<<< HEAD
+=======
+(defcustom org-img-drawio-transparent t
+  "If non-nil, export drawio previews with a transparent background."
+  :type 'boolean
+  :group 'org-img)
+
+(defcustom org-img-excalidraw-render-command
+  "kroki convert %i -o %o"
+  "Shell command used to render an .excalidraw file to SVG.
+%i is replaced with the absolute path to the source .excalidraw
+file, %o with the absolute path the SVG output should be written to.
+
+The default assumes `kroki-cli' is installed
+\(https://docs.kroki.io/kroki/setup/kroki-cli/\). Note that unless
+you have configured it to point at a local Kroki server (or the
+`kroki-excalidraw' companion container), it will hit Kroki's public
+demo server, which means your diagram content leaves your machine.
+
+A fully local alternative is `Timmmm/excalidraw_export'
+\(`npm install -g excalidraw_export`\), which writes its output next
+to the input file as INPUT.svg rather than to an arbitrary path, e.g.:
+
+  \"excalidraw_export %i && mv %i.svg %o\"
+
+This corner of the ecosystem is young and CLI interfaces vary between
+tools and versions -- run your chosen command by hand once to confirm
+its flags before relying on it here."
+  :type 'string
+  :group 'org-img)
+
+(defcustom org-img-kra-template-file nil
+  "Path to a blank .kra file to copy when creating new .kra images.
+Krita's format is a zip archive, not text, so unlike SVG/drawio/
+excalidraw there is no portable way to synthesise an empty one from a
+string template here. Point this at a template file exported from
+Krita (File > Save As on a blank canvas) to enable `org-img-create'
+for .kra files. When nil, `org-img-create' instead launches Krita
+so you can create and save the file yourself."
+  :type '(choice (file :tag "Template file") (const :tag "None" nil))
+  :group 'org-img)
+
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
 (defcustom org-img-default-svg-template
   "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <svg width=\"200\" height=\"200\" version=\"1.1\"
@@ -89,10 +202,106 @@ proportionally. Images are never upscaled and never cropped."
   <text x=\"100\" y=\"180\" font-family=\"sans-serif\"
         font-size=\"14\" text-anchor=\"middle\">New Image</text>
 </svg>"
+<<<<<<< HEAD
   "Skeleton SVG written to a newly-created file."
   :type 'string
   :group 'org-img)
 
+=======
+  "Skeleton SVG written to a newly-created .svg file."
+  :type 'string
+  :group 'org-img)
+
+(defcustom org-img-default-drawio-template
+  "<mxfile host=\"org-img\">
+  <diagram name=\"Page-1\" id=\"page-1\">
+    <mxGraphModel dx=\"800\" dy=\"600\" grid=\"1\" gridSize=\"10\" guides=\"1\"
+        tooltips=\"1\" connect=\"1\" arrows=\"1\" fold=\"1\" page=\"1\"
+        pageScale=\"1\" pageWidth=\"850\" pageHeight=\"1100\" math=\"0\" shadow=\"0\">
+      <root>
+        <mxCell id=\"0\" />
+        <mxCell id=\"1\" parent=\"0\" />
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>"
+  "Skeleton diagram written to a newly-created .drawio file."
+  :type 'string
+  :group 'org-img)
+
+(defcustom org-img-default-excalidraw-template
+  "{
+  \"type\": \"excalidraw\",
+  \"version\": 2,
+  \"source\": \"org-img\",
+  \"elements\": [],
+  \"appState\": { \"gridSize\": null, \"viewBackgroundColor\": \"#ffffff\" },
+  \"files\": {}
+}"
+  "Skeleton scene written to a newly-created .excalidraw file."
+  :type 'string
+  :group 'org-img)
+
+;;; ============================================================
+;;; Backends: the pluggable per-extension dispatch table
+;;; ============================================================
+;;
+;; Each entry is (EXTENSION . PLIST). EXTENSION is a lower-case
+;; string with no leading dot. Recognised plist keys:
+;;
+;;   :editor    string naming an executable, or nil
+;;   :preview   function (ABS-PATH CACHE-PATH), or nil if the format
+;;              is already directly displayable
+;;   :template  function (FULL-PATH) called by `org-img-create'; it
+;;              should create FULL-PATH and return non-nil on success,
+;;              or nil if it could not (e.g. no template configured)
+;;   :requires  list of external executable names this entry's
+;;              :preview function shells out to, used only to print a
+;;              one-time warning when missing
+
+(defcustom org-img-backends
+  '(("svg"        :editor "inkscape" :preview org-img--preview-svg
+     :template org-img--template-svg :requires ("inkscape"))
+    ("drawio"     :editor "drawio"   :preview org-img--preview-drawio
+     :template org-img--template-drawio :requires ("drawio"))
+    ("excalidraw" :editor nil        :preview org-img--preview-excalidraw
+     :template org-img--template-excalidraw :requires ("kroki"))
+    ("kra"        :editor "krita"    :preview org-img--preview-kra
+     :template org-img--template-kra :requires ("unzip"))
+    ("ora"        :editor "krita"    :preview org-img--preview-kra
+     :template nil :requires ("unzip"))
+    ("png"        :editor "gimp")
+    ("jpg"        :editor "gimp")
+    ("jpeg"       :editor "gimp")
+    ("gif"        :editor nil)
+    ("webp"       :editor nil))
+  "Alist mapping file extensions to their org-img backend.
+See the Commentary above for the shape of each entry. Add an entry
+here (or override one, e.g. to point :editor at an absolute path) to
+teach org-img about another tool or format."
+  :type '(alist :key-type (string :tag "Extension (no dot)")
+          :value-type plist)
+  :group 'org-img)
+
+(defvar org-img--warned-tools nil
+  "Executable names org-img has already warned about missing, this session.")
+
+(defun org-img--backend-for (ext)
+  "Return the backend plist for EXT (a file extension string), or nil."
+  (cdr (assoc (downcase (or ext "")) org-img-backends)))
+
+(defun org-img--backend-get (ext prop)
+  "Return PROP (a keyword) from EXT's backend plist, or nil."
+  (plist-get (org-img--backend-for ext) prop))
+
+(defun org-img--ensure-external-tools (ext)
+  "Warn once per session about any missing executables EXT's backend needs."
+  (dolist (tool (org-img--backend-get ext :requires))
+    (unless (or (executable-find tool) (member tool org-img--warned-tools))
+      (push tool org-img--warned-tools)
+      (message "[org-img] Warning: `%s' not found; .%s previews may fail." tool ext))))
+
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
 ;;; ============================================================
 ;;; Path helpers
 ;;; ============================================================
@@ -125,6 +334,7 @@ size. Nothing is ever cropped."
         (floor (* org-img-max-width-fraction win-px))))))
 
 ;;; ============================================================
+<<<<<<< HEAD
 ;;; SVG -> PNG preview
 ;;; ============================================================
 
@@ -132,10 +342,103 @@ size. Nothing is ever cropped."
   "Return the PNG preview path for the SVG at ABS-PATH."
   (concat (file-name-sans-extension abs-path)
           org-img-svg-preview-suffix
+=======
+;;; Backend preview functions
+;;; ============================================================
+
+(defun org-img--preview-svg (abs-path cache-path)
+  "Rasterise the SVG at ABS-PATH into CACHE-PATH via Inkscape."
+  (call-process-shell-command
+   (format "inkscape --export-type=png --export-area-drawing \
+--export-dpi=%d --export-filename=%s %s"
+           org-img-png-dpi
+           (shell-quote-argument cache-path)
+           (shell-quote-argument abs-path))
+   nil nil nil))
+
+(defun org-img--preview-drawio (abs-path cache-path)
+  "Rasterise the drawio diagram at ABS-PATH into CACHE-PATH.
+Uses the same executable configured as the \"drawio\" backend's
+:editor, via the draw.io desktop app's headless --export CLI mode."
+  (let ((exe (or (org-img--backend-get "drawio" :editor) "drawio")))
+    (call-process-shell-command
+     (format "%s --export %s --format png --output %s%s"
+             (shell-quote-argument exe)
+             (shell-quote-argument abs-path)
+             (shell-quote-argument cache-path)
+             (if org-img-drawio-transparent " --transparent" ""))
+     nil nil nil)))
+
+(defun org-img--preview-excalidraw (abs-path cache-path)
+  "Render the excalidraw scene at ABS-PATH into CACHE-PATH.
+Goes through an intermediate SVG produced by
+`org-img-excalidraw-render-command', then rasterises that SVG with
+Inkscape -- so only Inkscape is required as an image rasteriser no
+matter which excalidraw-to-SVG tool is configured."
+  (let* ((tmp-svg (make-temp-file "org-img-excalidraw-" nil ".svg"))
+         (cmd (replace-regexp-in-string
+               "%o" (shell-quote-argument tmp-svg)
+               (replace-regexp-in-string
+                "%i" (shell-quote-argument abs-path)
+                org-img-excalidraw-render-command nil t)
+               nil t)))
+    (unwind-protect
+        (progn
+          (call-process-shell-command cmd nil nil nil)
+          (when (file-exists-p tmp-svg)
+            (org-img--preview-svg tmp-svg cache-path)))
+      (when (file-exists-p tmp-svg)
+        (delete-file tmp-svg)))))
+
+(defun org-img--preview-kra (abs-path cache-path)
+  "Extract the embedded raster thumbnail from the .kra/.ora at ABS-PATH.
+Both formats are zip archives that already contain a rendered
+`mergedimage.png' at their root, so no rasteriser is needed -- only
+`unzip', to pull that entry straight into CACHE-PATH."
+  (call-process "unzip" nil (list :file cache-path) nil
+                "-p" abs-path "mergedimage.png"))
+
+;;; ============================================================
+;;; Backend template (new-file) functions
+;;; ============================================================
+
+(defun org-img--template-svg (full-path)
+  "Write `org-img-default-svg-template' to FULL-PATH."
+  (with-temp-file full-path (insert org-img-default-svg-template))
+  t)
+
+(defun org-img--template-drawio (full-path)
+  "Write `org-img-default-drawio-template' to FULL-PATH."
+  (with-temp-file full-path (insert org-img-default-drawio-template))
+  t)
+
+(defun org-img--template-excalidraw (full-path)
+  "Write `org-img-default-excalidraw-template' to FULL-PATH."
+  (with-temp-file full-path (insert org-img-default-excalidraw-template))
+  t)
+
+(defun org-img--template-kra (full-path)
+  "Copy `org-img-kra-template-file' to FULL-PATH, if configured.
+Returns nil (declining to create the file) when no template is
+configured, since a plain-text skeleton will not open in Krita."
+  (when (and org-img-kra-template-file (file-exists-p org-img-kra-template-file))
+    (copy-file org-img-kra-template-file full-path)
+    t))
+
+;;; ============================================================
+;;; Preview cache
+;;; ============================================================
+
+(defun org-img--preview-path (abs-path)
+  "Return the cached PNG preview path for the source file at ABS-PATH."
+  (concat (file-name-sans-extension abs-path)
+          org-img-preview-suffix
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
           ".png"))
 
 (defun org-img--get-preview (abs-path)
   "Return a displayable image path for ABS-PATH.
+<<<<<<< HEAD
 SVG files are rasterised to PNG via Inkscape (regenerated when stale).
 All other file types are returned unchanged."
   (let ((ext (downcase (or (file-name-extension abs-path) ""))))
@@ -159,6 +462,31 @@ All other file types are returned unchanged."
               (message "[org-img] Preview generation failed for %s." abs-path)
               nil)))
       abs-path)))
+=======
+Formats with a registered :preview function are rendered to a cached
+PNG (regenerated whenever the source is newer than the cache). All
+other file types are returned unchanged, on the assumption Emacs can
+already display them directly."
+  (let* ((ext (downcase (or (file-name-extension abs-path) "")))
+         (preview-fn (org-img--backend-get ext :preview)))
+    (if (not preview-fn)
+        abs-path
+      (org-img--ensure-external-tools ext)
+      (let ((cache-path (org-img--preview-path abs-path)))
+        (when (or (not (file-exists-p cache-path))
+                  (file-newer-than-file-p abs-path cache-path))
+          (message "[org-img] Generating preview for %s..."
+                   (file-name-nondirectory abs-path))
+          (condition-case err
+              (funcall preview-fn abs-path cache-path)
+            (error (message "[org-img] Preview generation error for %s: %s"
+                            (file-name-nondirectory abs-path)
+                            (error-message-string err)))))
+        (if (file-exists-p cache-path)
+            cache-path
+          (message "[org-img] Preview generation failed for %s." abs-path)
+          nil)))))
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
 
 ;;; ============================================================
 ;;; Link collection & completion
@@ -171,6 +499,13 @@ All other file types are returned unchanged."
       (when (string-equal (org-element-property :type link) "img")
         link))))
 
+<<<<<<< HEAD
+=======
+(defun org-img--known-extensions-regexp ()
+  "Regexp matching any file extension registered in `org-img-backends'."
+  (concat "\\.\\(?:" (regexp-opt (mapcar #'car org-img-backends)) "\\)$"))
+
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
 (defun org-img--complete-link ()
   "Complete an img: link path using image files in `org-img-dir'.
 Used by `org-insert-link' (C-c C-l)."
@@ -180,9 +515,14 @@ Used by `org-insert-link' (C-c C-l)."
     (let* ((files (directory-files base-dir nil "^[^.]"))
            (image-files (cl-remove-if-not
                          (lambda (f)
+<<<<<<< HEAD
                            (string-match-p
                             "\\.\\(svg\\|png\\|jpe?g\\|kra\\|gif\\|webp\\)$"
                             (downcase f)))
+=======
+                           (string-match-p (org-img--known-extensions-regexp)
+                                           (downcase f)))
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
                          files))
            (file (completing-read "Image file: " image-files nil nil nil nil)))
       (concat "img:" file))))
@@ -200,7 +540,11 @@ Used by `org-insert-link' (C-c C-l)."
   (unless (alist-get abs-path org-img--watchers nil nil #'string-equal)
     (when (file-exists-p abs-path)
       (push (cons abs-path
+<<<<<<< HEAD
                   (file-notify-add-watch 
+=======
+                  (file-notify-add-watch
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
                    abs-path '(change)
                    ;; The moment anything happens, just update the overlays!
                    (lambda (_)
@@ -275,7 +619,11 @@ Used by `org-insert-link' (C-c C-l)."
   "Open the image at PATH in the appropriate external editor."
   (let* ((full-path (org-img--resolve-path path))
          (ext       (downcase (or (file-name-extension full-path) "")))
+<<<<<<< HEAD
          (editor    (cdr (assoc ext org-img-editor-alist))))
+=======
+         (editor    (org-img--backend-get ext :editor)))
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
     (unless (file-exists-p full-path)
       (user-error "[org-img] File does not exist: %s" full-path))
     (if (and editor (executable-find editor))
@@ -291,6 +639,7 @@ Used by `org-insert-link' (C-c C-l)."
 ;;; ============================================================
 
 (defun org-img-export-filter (tree _backend _info)
+<<<<<<< HEAD
   "Rewrite img: links to absolute file: links before export."
   (org-element-map tree 'link
     (lambda (link)
@@ -299,6 +648,33 @@ Used by `org-insert-link' (C-c C-l)."
         (org-element-put-property link :path
                                   (org-img--resolve-path
                                    (org-element-property :path link))))))
+=======
+  "Rewrite img: links to file: links before export.
+Links to formats with a registered :preview (svg, drawio, excalidraw,
+kra, ora) are pointed at their rendered PNG preview, generating it
+first if necessary -- export can happen without org-img-mode's
+overlays ever having been displayed (batch export, a terminal frame,
+a buffer where the mode was never toggled on), so the cache cannot be
+assumed to already exist. Links to formats Emacs can already display
+natively (png/jpg/gif/webp) are left pointing at the original file."
+  (org-element-map tree 'link
+    (lambda (link)
+      (when (string= (org-element-property :type link) "img")
+        (let* ((full-path (org-img--resolve-path
+                           (org-element-property :path link)))
+               (ext (downcase (or (file-name-extension full-path) "")))
+               (export-path
+                (if (org-img--backend-get ext :preview)
+                    (or (org-img--get-preview full-path)
+                        (progn
+                          (message "[org-img] Could not render a preview for %s; \
+exporting the source file as-is, which will likely not embed as an image."
+                                   full-path)
+                          full-path))
+                  full-path)))
+          (org-element-put-property link :type "file")
+          (org-element-put-property link :path export-path)))))
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
   tree)
 
 (add-to-list 'org-export-filter-parse-tree-functions
@@ -310,6 +686,7 @@ Used by `org-insert-link' (C-c C-l)."
 
 ;;;###autoload
 (defun org-img-create (filename)
+<<<<<<< HEAD
   "Create image FILENAME in `org-img-dir', insert a link, open in editor."
   (interactive "sImage filename (e.g. diagram.svg): ")
   (let* ((full-path (org-img--resolve-path filename))
@@ -328,14 +705,52 @@ Used by `org-insert-link' (C-c C-l)."
 ;;;###autoload
 (defun org-img-refresh ()
   "Force-delete SVG preview caches and redisplay all img: links."
+=======
+  "Create image FILENAME in `org-img-dir', insert a link, open in editor.
+Uses FILENAME's extension to look up a :template function in
+`org-img-backends'. If that backend cannot synthesise a blank file
+(e.g. .kra with no `org-img-kra-template-file' configured), the link
+is still inserted and the editor is launched with no file argument so
+you can create and save it yourself at the resolved path."
+  (interactive "sImage filename (e.g. diagram.svg, diagram.drawio, sketch.excalidraw): ")
+  (let* ((full-path (org-img--resolve-path filename))
+         (dir       (file-name-directory full-path))
+         (ext       (downcase (or (file-name-extension filename) "")))
+         (template  (org-img--backend-get ext :template))
+         (editor    (org-img--backend-get ext :editor)))
+    (unless (file-exists-p dir)
+      (make-directory dir t))
+    (cond
+     ((file-exists-p full-path)
+      (message "[org-img] %s already exists; linking to existing file." filename))
+     ((and template (funcall template full-path)))
+     (t (message "[org-img] No way to auto-create .%s files; save one to %s manually."
+                 ext full-path)))
+    (insert (format "[[img:%s]]" filename))
+    (if (file-exists-p full-path)
+        (org-img-follow filename nil)
+      (when (and editor (executable-find editor))
+        (message "[org-img] Launching %s -- save your file as %s when done." editor full-path)
+        (start-process (format "org-img-%s" editor) nil editor)))))
+
+;;;###autoload
+(defun org-img-refresh ()
+  "Force-delete cached previews and redisplay all img: links."
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
   (interactive)
   (dolist (link (org-img--get-links))
     (let* ((full-path (org-img--resolve-path
                        (org-element-property :path link)))
            (ext (downcase (or (file-name-extension full-path) ""))))
+<<<<<<< HEAD
       (when (string= ext "svg")
         (let ((png (org-img--preview-path full-path)))
           (when (file-exists-p png) (delete-file png))))))
+=======
+      (when (org-img--backend-get ext :preview)
+        (let ((cache (org-img--preview-path full-path)))
+          (when (file-exists-p cache) (delete-file cache))))))
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
   (org-img--update-overlays)
   (message "[org-img] Previews refreshed."))
 
@@ -373,12 +788,20 @@ Used by `org-insert-link' (C-c C-l)."
   :lighter " img"
   :keymap org-img-mode-map
   (if org-img-mode
+<<<<<<< HEAD
       (progn
         (unless (executable-find "inkscape")
           (message "[org-img] Warning: inkscape not found; SVG preview unavailable."))
         (org-img--update-overlays))
+=======
+      (org-img--update-overlays)
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
     (org-img--remove-overlays)
     (org-img--remove-watchers)))
 
 (provide 'org-img)
+<<<<<<< HEAD
 ;;; org-img.el ends here>
+=======
+;;; org-img.el ends here
+>>>>>>> 3149043 (Generalized image link management for Org-mode)
